@@ -1,9 +1,12 @@
 ---
 # ==============================================================================
-# Production server: configuration and maintenance
+# Production server and AI server: configuration and maintenance
 # ==============================================================================
-# Full configuration (network and update-os are excluded, see below):
+# Full configuration of both (network and update-os are excluded, see below):
 #   ansible-playbook site.yml --ask-vault-pass
+#
+# One server only:
+#   ansible-playbook site.yml --limit ai-srv-01 --ask-vault-pass
 #
 # Single area:
 #   ansible-playbook site.yml --tags clamav --ask-vault-pass
@@ -64,5 +67,44 @@
       tags: [paperless, update-containers]
     - role: uptime_kuma
       tags: [uptime-kuma, update-containers]
+    - role: update_os
+      tags: [update-os, never]
+
+- name: Configure the AI server
+  hosts: ai_servers
+  gather_facts: true
+
+  pre_tasks:
+    - name: Check that the target runs Debian 13
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Debian'
+          - ansible_facts['distribution_major_version'] == '13'
+        fail_msg: >-
+          This playbook targets Debian 13 (trixie); the host reports
+          {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}.
+        quiet: true
+      tags: always
+
+  # The same host roles as prod-srv-01, without the network role (one address,
+  # set at installation), ClamAV (no uploads land here) and the backup
+  # (nothing to keep: the models can be downloaded again).
+  roles:
+    - role: base
+      tags: [base]
+    - role: hardening
+      tags: [hardening, security]
+    - role: firewall_host
+      tags: [firewall, security]
+    - role: docker_rootless
+      tags: [docker]
+    - role: monitoring
+      tags: [monitoring]
+    - role: integrity
+      tags: [integrity]
+    - role: yara
+      tags: [yara]
+    - role: ollama
+      tags: [ollama, update-containers]
     - role: update_os
       tags: [update-os, never]

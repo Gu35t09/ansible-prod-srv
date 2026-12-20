@@ -4,19 +4,27 @@ Ansible configuration for the production homelab server: Debian 13 with rootless
 
 It covers the server foundations, detection (ClamAV, integrity check, YARA) and the backup (restic to a USB disk and S3). Traefik, Vaultwarden, Immich, OpenCloud, Paperless and Uptime Kuma are in place, each as its own role, with Renovate proposing image updates. DNS stays on Unbound (OPNsense).
 
+A second, smaller host, **ai-srv-01** (a mini PC with an N100 and 32 GB, on the AI VLAN), runs Ollama for Paperless's AI suggestions, with the same foundations and detection roles; see [AI server](#5-ai-server-ai-srv-01).
+
 ## Layout
 
 ```text
 .
 ├── ansible.cfg
 ├── requirements.yml                  # ansible.posix, community.general
-├── site.yml                          # the only playbook; areas are selected by tag
+├── site.yml                          # the only playbook (one play per server); areas are selected by tag
 ├── inventory/
 │   ├── hosts.ini
-│   └── group_vars/prod_servers/
-│       ├── main.yml                  # site settings: admin user, keys, addresses, VLANs
-│       ├── vault.yml                 # secrets, always encrypted (create it from the example)
-│       └── vault.yml.example
+│   └── group_vars/
+│       ├── all/main.yml              # shared by both servers: admin user, keys, timezone, Telegram
+│       ├── prod_servers/
+│       │   ├── main.yml              # prod-srv-01: addresses, VLANs, services, backup
+│       │   ├── vault.yml             # secrets, always encrypted (create it from the example)
+│       │   └── vault.yml.example
+│       └── ai_servers/
+│           ├── main.yml              # ai-srv-01: address, firewall, Ollama models
+│           ├── vault.yml             # the Telegram token, encrypted (create it from the example)
+│           └── vault.yml.example
 ├── roles/                            # in the order site.yml runs them
 │   ├── base/                         # packages, time, journal, unattended-upgrades and its Telegram report
 │   ├── hardening/                    # admin user, sudo, SSH drop-in, sysctl
@@ -34,6 +42,7 @@ It covers the server foundations, detection (ClamAV, integrity check, YARA) and 
 │   ├── opencloud/                    # file sync and share, replaces Nextcloud (tags: opencloud, update-containers)
 │   ├── paperless/                    # document archive with OCR (tags: paperless, update-containers)
 │   ├── uptime_kuma/                  # service checks with Telegram alerts (tags: uptime-kuma, update-containers)
+│   ├── ollama/                       # local LLM on ai-srv-01, for Paperless (tags: ollama, update-containers)
 │   ├── update_os/                    # package upgrades, reboot or report (tag: update-os)
 │   └── notify/                       # Telegram helper, a dependency of the roles that send messages
 ├── renovate.json                     # which image versions Renovate watches
@@ -52,7 +61,7 @@ It covers the server foundations, detection (ClamAV, integrity check, YARA) and 
 | `base` | Hostname, timezone, NTP from OPNsense (timesyncd always on), persistent journal capped at 500 MB, base packages. Unattended-upgrades installs every night at 04:00 Debian's stable, update and security packages and Docker's, and never reboots; needrestart restarts the affected services. After a Docker upgrade it restarts the rootless daemon and waits for every container to be running (and healthy) again. A Telegram message after every unattended-upgrades run (upgraded, nothing to install, errors, Docker not back, reboot needed), and when the package lists fail to download. |
 | `hardening` | Admin user in `sudo` with a passwordless rule, SSH keys managed exclusively (unlisted keys are removed), OpenSSH drop-in validated with `sshd -t` (`LogLevel VERBOSE`, so every login and its key are logged), kernel and network sysctl hardening. |
 | `network` | Writes `/etc/network/interfaces` (ifupdown): one NIC on an 802.1Q trunk, one address per VLAN, one routing table and `ip rule` per address so replies leave from the VLAN they came in on. Applies the change with a reboot and an automatic rollback. |
-| `firewall_host` | nftables: inbound denied by default; SSH only to the management address, ports 80/443 only to the services address; forwarding off; outbound left to OPNsense. |
+| `firewall_host` | nftables: inbound denied by default; SSH only to the management address, ports 80/443 only to the services address (on ai-srv-01: port 11434, and only from prod-srv-01); forwarding off; outbound left to OPNsense. |
 | `docker_rootless` | Docker from the official repository, rootful daemon disabled, rootless daemon as a user unit of `svc-docker` (no login, no sudo). Port driver `slirp4netns`, so containers see the real client IP. |
 | `clamav` | `clamav-daemon` and `clamav-freshclam`, a systemd timer for the scan (daily at 00:00), quarantine outside the scanned paths, Telegram report. Image layers are not scanned. |
 | `monitoring` | smartd with self-tests and temperature alerts (skipped on VMs), disk space check every 15 minutes with one alert per threshold crossing. |
@@ -65,6 +74,7 @@ It covers the server foundations, detection (ClamAV, integrity check, YARA) and 
 | `opencloud` | OpenCloud (production release line) in `/srv/docker/app/opencloud` on `cloud.<domain>`, image pinned by tag and digest, built-in user directory, PosixFS storage (files on disk as the user sees them, no database). Only on its internal network with Traefik, where Traefik also answers to `cloud.<domain>` so the login checks need no Internet access. Read-only container with no capabilities. Stopped during the nightly backup for a consistent copy, started again after it. No Collabora. |
 | `paperless` | Paperless-ngx in `/srv/docker/app/paperless` on `document.<domain>`: Paperless, Postgres 18 and Valkey, images pinned by tag and digest; OCR in Italian and English; no e-mail import, Tika or AI. Paperless runs as its image's own user (UID 1000, a subordinate ID on the host) with no capabilities; only it is on Traefik's network, the database and Valkey on an internal one; no Internet access. Originals stored as `<year>/<correspondent>/<title>`. A dump script for the backup runs `pg_dumpall`; the live database directory is left out. |
 | `uptime_kuma` | Uptime Kuma in `/srv/docker/app/uptime-kuma` on `health.<domain>`, image pinned by tag and digest (`slim-rootless`: runs as its own user, read-only, no capabilities, SQLite). It checks every service through Traefik under its public name (aliases on its network `proxy-uptime-kuma`) and alerts on Telegram, through its own network with Internet access. Monitors and notifications are set up in its web interface; a dump script for the backup copies its database. |
+| `ollama` | On ai-srv-01: Ollama in `/srv/docker/app/ollama`, image pinned by tag and digest, CPU only. The API is published on the host's address, port 11434, which nftables opens only to prod-srv-01 (Ollama has no authentication). Read-only container with no capabilities; cloud features off (`OLLAMA_NO_CLOUD`). Pulls the models listed in `ollama_models` when they are missing. |
 | `update_os` | `apt dist-upgrade`; when a newer kernel is waiting or a package asks for a reboot, reboot (if allowed) or report it on Telegram; restart of the rootless daemon after a Docker upgrade. |
 | `notify` | `/usr/local/sbin/notify-telegram`. The token lives only in `/etc/homelab/notify.env` (root, 0600), never in the scripts or in the process list. |
 
@@ -73,7 +83,8 @@ It covers the server foundations, detection (ClamAV, integrity check, YARA) and 
 | Command | Use |
 | --- | --- |
 | `ansible-playbook site.yml` | Full configuration. Safe to run again: it changes nothing when the server already matches. |
-| `--tags base,hardening,firewall,docker,traefik,vaultwarden,immich,opencloud,paperless,uptime-kuma,clamav,monitoring,integrity,yara,backup` | One or more areas only. `security` = hardening + firewall. |
+| `--limit prod-srv-01`, `--limit ai-srv-01` | One server only (both are configured otherwise). |
+| `--tags base,hardening,firewall,docker,traefik,vaultwarden,immich,opencloud,paperless,uptime-kuma,ollama,clamav,monitoring,integrity,yara,backup` | One or more areas only. `security` = hardening + firewall. |
 | `--tags update-containers` | Every container service, at the versions pinned in the repository: after merging an image update. |
 | `--tags update-os` | By hand, rarely: a full `dist-upgrade` for what unattended-upgrades keeps back (shown as "Kept back" in its report); reports on Telegram when a reboot is needed (no automatic reboot on prod-srv-01). Never part of a full run. |
 | `--tags network` | Network changes only, run by hand. Never part of a full run. |
@@ -193,9 +204,30 @@ The role keeps the current configuration aside, installs the new one and reboots
 
 Once the services VLAN is up, set `services_address`, and `ssh_listen_address` to the management IP, then run `--tags security`.
 
+### 5. AI server (ai-srv-01)
+
+A mini PC (Intel N100, 32 GB) that runs Ollama for Paperless. It stores no documents (their text only passes through its memory) and has nothing to back up: the models can be downloaded again. So, unlike prod-srv-01, its disk is **not encrypted** and it may reboot by itself after an update.
+
+1. **Firmware**: *Restore on AC power loss → Power On*, and check that it sees the 32 GB (one pass of memtest86+ is worth it).
+2. **Debian 13** as in step 1, but with guided partitioning **without encryption**, and the static address `10.123.15.11/24` on the AI VLAN (gateway and DNS: OPNsense, `10.123.15.254`). Then `ssh-copy-id v@10.123.15.11`.
+3. **Vault**: `cp inventory/group_vars/ai_servers/vault.yml.example inventory/group_vars/ai_servers/vault.yml`, put in the same Telegram token and chat ID as prod-srv-01, and `ansible-vault encrypt` it with the same vault password, so one `--ask-vault-pass` opens both.
+4. **OPNsense**, on the AI VLAN:
+   - from the laptop (or the management network) to `10.123.15.11` port 22;
+   - from prod-srv-01 (`10.123.11.11`, its management address: its default route is on VLAN 11) to `10.123.15.11` port 11434;
+   - DNS (53) and NTP (123) to the firewall itself;
+   - outbound as in [Outbound access needed](#outbound-access-needed).
+5. **Run it**:
+   ```bash
+   ansible-playbook site.yml --limit ai-srv-01 --ask-vault-pass -K
+   ```
+   The first run downloads the Ollama image (about 9 GB: it carries GPU libraries this host does not use).
+6. **Models**: list them in `ollama_models` in `inventory/group_vars/ai_servers/main.yml` (e.g. `qwen3:4b`) and run `--limit ai-srv-01 --tags ollama`: the role pulls the missing ones. On an N100, models of 3–4B parameters are the practical size.
+
+From prod-srv-01 the API answers at `http://10.123.15.11:11434` (checks in `verify.md`, section 20).
+
 ## Variables to know
 
-Site-specific values are in `inventory/group_vars/prod_servers/main.yml`; every other default is in `roles/<role>/defaults/main.yml`.
+Site-specific values are in `inventory/group_vars/prod_servers/main.yml` and `inventory/group_vars/ai_servers/main.yml`, with what both share in `inventory/group_vars/all/main.yml`; every other default is in `roles/<role>/defaults/main.yml`.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
@@ -225,6 +257,9 @@ Site-specific values are in `inventory/group_vars/prod_servers/main.yml`; every 
 | `opencloud_admin_password` | — | From the vault (`vault_opencloud_admin_password`). Used only at the first start. |
 | `paperless_db_password`, `paperless_secret_key`, `paperless_admin_password` | — | From the vault. The database password is used only when the database is created; the admin account is created at start if missing. |
 | `immich_db_password` | — | From the vault (`vault_immich_db_password`). Used only when the database is created: changing it later does not change the database password. |
+| `firewall_service_allowed_sources` | empty (any source) | Sources allowed to reach `firewall_service_ports`. On ai-srv-01: prod-srv-01 only. |
+| `ollama_models` | empty | Models pulled when missing (e.g. `qwen3:4b`). Never removed by the role. |
+| `ollama_keep_alive`, `ollama_max_loaded_models` | `30m`, `2` | How long a model stays in memory after a request, and how many at once (a chat model and an embedding model). |
 | `update_os_allow_reboot` | `true`; in `main.yml`: `false` | With `false`, the job only reports that a reboot is needed, in its output and on Telegram. False on prod-srv-01: the disk is encrypted and its passphrase is typed at the console. |
 
 ## Working with Docker
@@ -281,6 +316,8 @@ The server reaches only the destinations allowed on OPNsense. For the roles in t
 On OPNsense, the server's VLANs also need **DNS (53) and NTP (123) to the firewall itself**: the server resolves names through Unbound and takes the time from OPNsense. Without the NTP rule the integrity check reports an unsynchronized clock.
 
 Use aliases of type **Host(s)**, one host name per line (not "URL (IPs)", which downloads IP lists from web pages). CDNs such as CloudFront change addresses every minute: set *Firewall → Settings → Advanced → Aliases Resolve Interval* to 30 seconds, or pulls fail now and then when the server gets an address the alias does not have yet.
+
+ai-srv-01 needs the Debian, Docker, image pull and Telegram destinations above, plus `registry.ollama.ai` and the storage host it redirects the model files to (read it in the OPNsense log at the first pull) while models are downloaded. Nothing else: Ollama's cloud features are off.
 
 The YARA rules need no outbound access: they are copied from the repository. Refresh them on the laptop with `scripts/update-yara-rules.sh` (see the maintenance guide).
 

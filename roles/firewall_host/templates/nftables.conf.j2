@@ -13,6 +13,14 @@ table inet filter {
     }
 
 {% endif %}
+{% if firewall_service_allowed_sources | length > 0 %}
+    set service_sources {
+        type ipv4_addr
+        flags interval
+        elements = { {{ firewall_service_allowed_sources | join(', ') }} }
+    }
+
+{% endif %}
     chain input {
         type filter hook input priority filter; policy drop;
 
@@ -29,8 +37,8 @@ table inet filter {
 
 {% for proto in ['tcp', 'udp'] %}
 {% if firewall_service_ports[proto] | default([]) | length > 0 %}
-        # Services ({{ proto }}){{ ' on the services address' if services_address | length > 0 else '' }}
-        {{ ('ip daddr ' ~ services_address ~ ' ') if services_address | length > 0 else '' }}{{ proto }} dport { {{ firewall_service_ports[proto] | join(', ') }} } accept
+        # Services ({{ proto }}){{ ' on the services address' if services_address | length > 0 else '' }}{{ ', from the allowed sources only' if firewall_service_allowed_sources | length > 0 else '' }}
+        {{ ('ip daddr ' ~ services_address ~ ' ') if services_address | length > 0 else '' }}{{ 'ip saddr @service_sources ' if firewall_service_allowed_sources | length > 0 else '' }}{{ proto }} dport { {{ firewall_service_ports[proto] | join(', ') }} } accept
 {% endif %}
 {% endfor %}
 {% if firewall_log_drops %}

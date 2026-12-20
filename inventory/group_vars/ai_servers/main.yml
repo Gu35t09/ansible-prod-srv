@@ -1,0 +1,38 @@
+---
+# ==============================================================================
+# Site-specific settings for the AI server (mini PC, N100, 32 GB): Ollama for
+# Paperless's AI suggestions. Shared settings (admin user and keys, timezone,
+# Telegram) are in group_vars/all/main.yml.
+# ==============================================================================
+
+# --- System -------------------------------------------------------------------
+server_hostname: "ai-srv-01"
+# Egress is blocked on OPNsense: time comes from the firewall, on the AI VLAN.
+ntp_servers:
+  - "10.123.15.254"
+
+# --- Addresses ----------------------------------------------------------------
+# One address on the AI VLAN, set during the Debian installation (the network
+# role is not used here): SSH, Ansible and the Ollama API.
+mgmt_address: "{{ ansible_host }}"
+services_address: "{{ ansible_host }}"
+ssh_listen_address: "10.123.15.11"
+
+# --- Firewall -------------------------------------------------------------------
+# Ollama has no authentication: its port is open only to prod-srv-01. The
+# server reaches other networks from its management address (its default
+# route is on VLAN 11), so that is the source Ollama sees.
+firewall_service_ports:
+  tcp: [11434]
+  udp: []
+firewall_service_allowed_sources:
+  - "10.123.11.11"
+
+# --- Ollama ---------------------------------------------------------------------
+# Pulled at each run when missing (needs registry.ollama.ai on OPNsense).
+ollama_models: []
+
+# --- Updates ----------------------------------------------------------------------
+# No disk encryption (no data is stored here, only public models): the
+# update-os job may reboot by itself.
+update_os_allow_reboot: true
