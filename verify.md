@@ -380,3 +380,25 @@ sudo env SERVICE_RESULT=exit-code EXIT_CODE=exited EXIT_STATUS=1 /usr/local/sbin
 In Uptime Kuma the "Disk space check" monitor shows a green beat with `OK` after the start, then red with `exit-code (exited 1)` and a Telegram "Down" message; `sudo systemctl start disk-space-check.service` turns it green again with an "Up" message.
 
 A second `--tags uptime-kuma` run reports `changed=0`.
+
+## 20. Ollama (ai-srv-01)
+
+Sections 2, 3, 5, 6, 9, 10, 11 and 12 apply to ai-srv-01 too (`--limit ai-srv-01`). On ai-srv-01:
+
+```bash
+docker-svc ps --filter name=ollama --format '{{.Names}} {{.Status}}'                 # ollama: healthy
+docker-svc inspect ollama --format '{{.HostConfig.CapDrop}} {{.HostConfig.ReadonlyRootfs}}'   # [ALL] true
+docker-svc exec ollama ollama list                                                   # the models in ollama_models
+sudo nft list set inet filter service_sources                                        # elements = { 10.123.11.11 }
+```
+
+From prod-srv-01 (the only allowed source):
+
+```bash
+curl -s http://10.123.15.11:11434/api/version                                        # {"version":"..."}
+curl -s http://10.123.15.11:11434/api/generate -d '{"model":"qwen3:4b","prompt":"Rispondi solo: ok","stream":false}' | head -c 300
+```
+
+The second command loads the model (a few seconds the first time) and answers; `docker-svc exec ollama ollama ps` on ai-srv-01 then shows it in memory. From the laptop, `curl --max-time 5 http://10.123.15.11:11434/api/version` must time out (dropped by nftables, logged as `nft-input-drop`).
+
+A second `--limit ai-srv-01` run reports `changed=0`.

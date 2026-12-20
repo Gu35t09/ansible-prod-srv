@@ -265,8 +265,8 @@ Every procedure that changes the configuration follows the same pattern: change 
 
 ### Add or remove an SSH key
 
-1. Edit `admin_ssh_keys` in `inventory/group_vars/prod_servers/main.yml`.
-2. `ansible-playbook site.yml --tags hardening --ask-vault-pass`.
+1. Edit `admin_ssh_keys` in `inventory/group_vars/all/main.yml` (shared by prod-srv-01 and ai-srv-01).
+2. `ansible-playbook site.yml --tags hardening --ask-vault-pass` (both servers).
 
 The list is exclusive: a key you remove is deleted from the server. **Never remove the key you are using in the same run.** Add the new key, run, test that it works, then remove the old one and run again.
 
@@ -307,21 +307,21 @@ Each failed attempt makes sshd hold back the next connection from the same addre
 ### Rotate the Telegram token
 
 1. In @BotFather: `/revoke`, choose the bot, copy the new token.
-2. `ansible-vault edit inventory/group_vars/prod_servers/vault.yml` and replace `vault_telegram_bot_token`.
-3. `ansible-playbook site.yml --tags monitoring --ask-vault-pass` (the `notify` role runs as a dependency).
+2. `ansible-vault edit inventory/group_vars/prod_servers/vault.yml` and replace `vault_telegram_bot_token`; the same in `inventory/group_vars/ai_servers/vault.yml`.
+3. `ansible-playbook site.yml --tags monitoring --ask-vault-pass` (the `notify` role runs as a dependency, on both servers).
 4. `sudo notify-telegram "New token works"`.
 5. Update the `TELEGRAM_BOT_TOKEN` secret on GitHub (*Settings → Secrets and variables → Actions*), or Renovate's messages stop. Check with *Actions → Renovate → Run workflow*.
 6. Uptime Kuma uses the same bot: *Settings → Notifications*, edit the Telegram notification, paste the new token, *Test*.
 7. The laptop uses the same bot too. As `v-admin` on the laptop, in ansible-prod-notebook: `ansible-vault edit inventory/group_vars/laptops/vault.yml`, replace `vault_telegram_bot_token`, then `ansible-playbook site.yml -K --ask-vault-pass --tags base` and `sudo notify-telegram "New token works"`.
-8. Copy both vaults to the [emergency secrets key](#emergency-secrets-key) (`vault.yml` and `laptop-vault.yml`).
+8. Copy the vaults to the [emergency secrets key](#emergency-secrets-key) (`vault.yml`, the ai-srv-01 `vault.yml` and `laptop-vault.yml`).
 
 ### Change the vault password
 
 ```bash
-ansible-vault rekey inventory/group_vars/prod_servers/vault.yml
+ansible-vault rekey inventory/group_vars/prod_servers/vault.yml inventory/group_vars/ai_servers/vault.yml
 ```
 
-Then update the password on the [emergency secrets key](#emergency-secrets-key) and copy the rekeyed `vault.yml` there.
+Both vaults keep the same password, so one `--ask-vault-pass` opens them. Then update the password on the [emergency secrets key](#emergency-secrets-key) and copy the rekeyed vaults there.
 
 ### Change the scan schedule, the paths or the disk threshold
 
@@ -504,6 +504,8 @@ To roll back, revert the merge commit and run `--tags update-containers` again. 
 
 - **A Postgres major** (e.g. Immich's `16-vectorchord…`): only when the Immich release notes, or its `docker-compose.yml`, move to it. Then: dump, change `immich_postgres_image`, start with an empty `postgres/`, restore the dump (as in "Restore Immich"). Otherwise ignore it: it stays listed.
 - **The `runs-on` runner** (e.g. `ubuntu-26.04`): change it in `.github/workflows/renovate.yml` with a normal PR, then *Run workflow* once to check it.
+
+**Ollama** (ai-srv-01) is a normal PR too: merge it and run `--limit ai-srv-01 --tags update-containers`. The models are kept in its data directory and need nothing. To change models, edit `ollama_models` and run `--limit ai-srv-01 --tags ollama`; the role only adds, so remove an old one by hand (`docker-svc exec ollama ollama rm <model>`) and free the space of the old image with `docker-svc image prune -a`.
 
 A new major of Renovate itself (`.github/renovate-image`) is a normal PR: read its release notes for breaking configuration changes, merge, then *Run workflow* to check it.
 

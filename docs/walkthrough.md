@@ -83,10 +83,11 @@ Tags on a role apply to all of its tasks and to its dependencies. That is why `-
 From lowest to highest precedence, as used here:
 
 1. `roles/<role>/defaults/main.yml`: the default of every variable a role uses.
-2. `inventory/group_vars/prod_servers/main.yml`: the site-specific values (users, keys, addresses, VLANs).
-3. `inventory/group_vars/prod_servers/vault.yml`: the secrets, encrypted with Ansible Vault.
-4. `inventory/hosts.ini`: `ansible_host` and `ansible_user`.
-5. `-e` on the command line: overrides everything (used for the tests).
+2. `inventory/group_vars/all/main.yml`: what both servers share (admin user, keys, timezone, Telegram).
+3. `inventory/group_vars/prod_servers/main.yml` (and `ai_servers/main.yml` for ai-srv-01): the site-specific values (addresses, VLANs, services).
+4. `inventory/group_vars/prod_servers/vault.yml` (and `ai_servers/vault.yml`): the secrets, encrypted with Ansible Vault.
+5. `inventory/hosts.ini`: `ansible_host` and `ansible_user`.
+6. `-e` on the command line: overrides everything (used for the tests).
 
 Some variables appear in the defaults of more than one role (`ssh_port`, `docker_user`, `mgmt_address`). This is deliberate: each role can run on its own, and the value in `group_vars` wins over all of those defaults.
 
@@ -169,12 +170,19 @@ A handler is a task that runs only when another task reports "changed" and names
 ```ini
 [prod_servers]
 prod-srv-01 ansible_host=10.123.11.11 ansible_user=v
+
+[ai_servers]
+ai-srv-01 ansible_host=10.123.15.11 ansible_user=v
 ```
+
+ai-srv-01 (the mini PC running Ollama) has a single address on the AI VLAN, used for SSH and for the Ollama API; the README's "AI server" section covers its setup.
 
 - `ansible_host`: the **management** IP. Three checks depend on it: `ssh_listen_address` must equal it, the network role requires it among the configured addresses, and nftables allows SSH only to it by default.
 - `ansible_user`: must equal `admin_user`. Only that user can log in (`AllowUsers`) and use sudo.
 
-### inventory/group_vars/prod_servers/main.yml
+### inventory/group_vars/all/main.yml and prod_servers/main.yml
+
+`system_timezone`, `admin_user`, `admin_ssh_keys`, `telegram_bot_token` and `telegram_chat_id` are in `all/main.yml`, shared with ai-srv-01; the rest is in `prod_servers/main.yml`. ai-srv-01's own values (address, firewall, models) are in `ai_servers/main.yml`.
 
 | Variable | Used by | Meaning |
 | --- | --- | --- |

@@ -8,5 +8,8 @@ firewall_ssh_allowed_sources: []
 firewall_service_ports:
   tcp: [80, 443]
   udp: []
+# Source addresses or networks allowed to reach those ports. Empty: any source
+# (on prod-srv-01 OPNsense decides who reaches Traefik).
+firewall_service_allowed_sources: []
 # Log dropped inbound packets (rate limited) to the journal.
 firewall_log_drops: true

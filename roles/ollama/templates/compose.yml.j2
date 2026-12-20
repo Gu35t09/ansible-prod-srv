@@ -1,0 +1,44 @@
+# {{ ansible_managed }}
+name: ollama
+
+services:
+  ollama:
+    image: {{ ollama_image }}
+    container_name: ollama
+    restart: unless-stopped
+    # Root inside the container is the service user on the host (rootless
+    # Docker), and it keeps no capability: it only writes to its own data/.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      # No ollama.com cloud models or web search: everything stays here.
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_KEEP_ALIVE: "{{ ollama_keep_alive }}"
+      OLLAMA_NUM_PARALLEL: "{{ ollama_num_parallel }}"
+      OLLAMA_MAX_LOADED_MODELS: "{{ ollama_max_loaded_models }}"
+{% if ollama_context_length | int > 0 %}
+      OLLAMA_CONTEXT_LENGTH: "{{ ollama_context_length }}"
+{% endif %}
+    volumes:
+      # Models and the server's own key.
+      - ./data:/root/.ollama
+    tmpfs:
+      - /tmp
+    ports:
+      - "{{ ollama_bind_address }}:{{ ollama_port }}:11434"
+    networks:
+      # Outbound for the model downloads (registry.ollama.ai), filtered by
+      # OPNsense like the rest of the host's traffic.
+      - egress
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+networks:
+  egress: {}

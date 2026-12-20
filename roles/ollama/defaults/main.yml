@@ -1,0 +1,28 @@
+---
+# Pinned by tag and digest: an update is a change in this file (Renovate),
+# applied with --tags update-containers. The image is large (about 9 GB): it
+# carries the GPU libraries too, which this CPU-only host never loads.
+ollama_image: "docker.io/ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d"
+
+docker_user: "svc-docker"
+ollama_dir: /srv/docker/app/ollama
+
+# Address and port the API is published on. Ollama has no authentication:
+# the firewall_host role opens the port only to firewall_service_allowed_sources.
+ollama_bind_address: "{{ services_address | default('') }}"
+ollama_port: 11434
+
+# Models pulled when missing, e.g. ["qwen3:4b", "embeddinggemma"]. Nothing is
+# ever removed: delete a model by hand with "docker-svc exec ollama ollama rm".
+ollama_models: []
+
+# How long a model stays in memory after its last request; loading it again
+# takes a few seconds from disk.
+ollama_keep_alive: "30m"
+# One request at a time (CPU only: parallel requests share the same cores),
+# and room for a chat model and an embedding model together.
+ollama_num_parallel: 1
+ollama_max_loaded_models: 2
+# Default context for clients that do not set one (Paperless sends its own).
+# 0 keeps Ollama's default (4096 tokens without a GPU).
+ollama_context_length: 0

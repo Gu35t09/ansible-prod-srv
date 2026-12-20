@@ -1,0 +1,12 @@
+---
+# Copy to vault.yml, fill in the values and encrypt it with the same vault
+# password as prod_servers/vault.yml (one --ask-vault-pass for both):
+#   cp vault.yml.example vault.yml
+#   ansible-vault encrypt vault.yml
+# vault.yml is not committed (.gitignore): keep a copy on the emergency
+# secrets key. The pre-commit hook in .githooks/ refuses an unencrypted one
+# if it is ever added by force.
+
+# The same bot and chat as prod-srv-01.
+vault_telegram_bot_token: "123456789:REPLACE_ME"
+vault_telegram_chat_id: "123456789"
