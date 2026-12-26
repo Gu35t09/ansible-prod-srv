@@ -2,9 +2,9 @@
 # Pinned by tag and digest: an update is a change in this file (Renovate),
 # applied with --tags update-containers. Postgres and Valkey follow the
 # versions of Paperless's own docker-compose.postgres.yml.
-paperless_image: "ghcr.io/paperless-ngx/paperless-ngx:3.6.2@sha256:c73251886e7a45378371a3995a8dd29868e2e0473b02caf8c1da40f24df52628"
+paperless_image: "ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517"
 paperless_postgres_image: "docker.io/library/postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
-paperless_valkey_image: "docker.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91"
+paperless_valkey_image: "docker.io/valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d"
 
 docker_user: "svc-docker"
 paperless_dir: /srv/docker/app/paperless
